@@ -34,7 +34,7 @@ export default function DefaultLayout() {
 
   useEffect(() => {
     const nav = getNavByPath(location.pathname)
-    if (nav && !['dashboard', 'settings'].includes(nav.id)) visit(nav.id)
+    if (nav && !['dashboard', 'settings', 'base64'].includes(nav.id)) visit(nav.id)
     document.title = nav && nav.id !== 'dashboard' ? `${nav.title} · DevTools Workspace` : 'DevTools Workspace'
   }, [location.pathname, visit])
 

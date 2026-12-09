@@ -1,6 +1,7 @@
 import {
   mdiAnvil,
   mdiCodeBraces,
+  mdiFileDocumentOutline,
   mdiCogOutline,
   mdiCubeOutline,
   mdiDatabaseOutline,
@@ -73,6 +74,16 @@ export const TOOLS = [
     accent: 'cyan',
     tagline: 'Tabelas, procedures e JSON viram classes, o design do JSON ou tabelas e procedures SQL.',
     features: ['6 linguagens + JSON + SQL', 'EF Core · JPA · Pydantic · Zod · GORM', 'JSON → tabelas e procedure de carga', 'SQL → JSON de exemplo e JSON Schema'],
+  },
+  {
+    id: 'base64',
+    path: '/base64',
+    title: 'Base64 Inspector',
+    short: 'BASE64',
+    icon: mdiFileDocumentOutline,
+    accent: 'neon',
+    tagline: 'Identifique, visualize e baixe conteúdo Base64 sem sair do navegador.',
+    features: ['Imagem em resolução original', 'Texto e MIME identificados', 'Download seguro do original', 'PDF para conteúdo textual'],
   },
 ]
 
