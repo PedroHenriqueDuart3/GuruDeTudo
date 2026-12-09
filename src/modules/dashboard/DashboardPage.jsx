@@ -4,10 +4,10 @@ import ActivityPanel from './components/ActivityPanel'
 import Hero from './components/Hero'
 import ScrollSection from './components/ScrollSection'
 import ToolCard from './components/ToolCard'
-import { CronScene, DbScene, JsonScene, ModelScene, SqlForgeScene, XmlScene } from './scenes/Scenes'
+import { Base64Scene, CronScene, DbScene, JsonScene, ModelScene, SqlForgeScene, XmlScene } from './scenes/Scenes'
 import './dashboard.css'
 
-const SCENES = { json: JsonScene, cron: CronScene, xml: XmlScene, db: DbScene, sqlforge: SqlForgeScene, modelgen: ModelScene }
+const SCENES = { json: JsonScene, cron: CronScene, xml: XmlScene, db: DbScene, sqlforge: SqlForgeScene, modelgen: ModelScene, base64: Base64Scene }
 
 export default function DashboardPage() {
   return (

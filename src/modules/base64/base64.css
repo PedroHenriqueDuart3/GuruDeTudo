@@ -1,0 +1,216 @@
+.base64-page {
+  gap: 12px;
+}
+
+.base64-privacy {
+  margin-bottom: 4px;
+}
+
+.base64-workspace {
+  display: grid;
+  grid-template-columns: minmax(280px, 0.85fr) minmax(0, 1.15fr);
+  gap: 12px;
+  align-items: stretch;
+  min-height: 520px;
+}
+
+.base64-workspace > .dropzone,
+.base64-result-card {
+  min-width: 0;
+}
+
+.base64-input-card,
+.base64-result-card {
+  height: 100%;
+}
+
+.base64-input-card .card__body,
+.base64-result-card__body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.base64-input-card .card__body {
+  gap: 10px;
+}
+
+.base64-input-card .field {
+  flex: 0 0 auto;
+}
+
+.base64-input-card .field__hint {
+  line-height: 1.4;
+}
+
+.base64-input {
+  display: block;
+  width: 100%;
+  min-height: 390px;
+  flex: 1;
+  resize: vertical;
+  padding: 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--text);
+  line-height: 1.55;
+  tab-size: 2;
+}
+
+.base64-input:focus {
+  outline: none;
+  border-color: var(--c-neon);
+  box-shadow: 0 0 0 3px rgba(var(--c-neon-rgb), 0.16);
+}
+
+.base64-input::placeholder {
+  color: var(--text-subtle);
+}
+
+.base64-input__footer,
+.base64-status,
+.base64-preview-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.base64-result-card__body {
+  gap: 12px;
+  overflow: auto;
+}
+
+.base64-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+}
+
+.base64-meta__row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+}
+
+.base64-meta__row span {
+  color: var(--text-subtle);
+  font-size: var(--fs-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.base64-meta__row strong {
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+
+.base64-image {
+  display: block;
+  width: 100%;
+  max-height: min(70vh, 720px);
+  object-fit: contain;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background:
+    linear-gradient(45deg, var(--surface-2) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--surface-2) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--surface-2) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--surface-2) 75%);
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+  background-size: 16px 16px;
+}
+
+.base64-text-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+.base64-text-preview pre {
+  max-height: min(62vh, 620px);
+  overflow: auto;
+  margin: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.base64-binary-note {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid rgba(var(--c-warning-rgb), 0.3);
+  border-radius: var(--radius);
+  background: rgba(var(--c-warning-rgb), 0.06);
+}
+
+.base64-status {
+  justify-content: space-between;
+  padding: 7px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  color: var(--text-subtle);
+  font-size: var(--fs-xs);
+}
+
+.base64-status > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.base64-status__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-subtle);
+}
+
+.base64-status .is-ok {
+  color: var(--c-success);
+}
+
+.base64-status .is-ok .base64-status__dot {
+  background: var(--c-success);
+  box-shadow: 0 0 8px rgba(var(--c-success-rgb), 0.65);
+}
+
+@media (max-width: 900px) {
+  .base64-workspace {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+  }
+
+  .base64-input {
+    min-height: 280px;
+  }
+}
+
+@media (max-width: 560px) {
+  .base64-input__footer,
+  .base64-status {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}

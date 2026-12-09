@@ -12,6 +12,7 @@ const XmlVisualizer = lazy(() => import('@modules/xml/XmlVisualizerPage'))
 const DbDiagram = lazy(() => import('@modules/dbdiagram/DbDiagramPage'))
 const SqlForge = lazy(() => import('@modules/sqlforge/SqlForgePage'))
 const ModelGenerator = lazy(() => import('@modules/modelgen/ModelGeneratorPage'))
+const Base64Inspector = lazy(() => import('@modules/base64/Base64InspectorPage'))
 const Settings = lazy(() => import('@modules/settings/SettingsPage'))
 
 export const router = createBrowserRouter([
@@ -26,6 +27,7 @@ export const router = createBrowserRouter([
       { path: 'db-diagram', element: <DbDiagram /> },
       { path: 'sql-forge', element: <SqlForge /> },
       { path: 'models', element: <ModelGenerator /> },
+      { path: 'base64', element: <Base64Inspector /> },
       { path: 'settings', element: <Settings /> },
       { path: '*', element: <NotFound /> },
     ],

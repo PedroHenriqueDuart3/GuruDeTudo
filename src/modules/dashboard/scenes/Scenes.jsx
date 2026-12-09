@@ -438,3 +438,33 @@ export function ModelScene({ progress }) {
     </Frame>
   )
 }
+
+/* ───────────────────────── BASE64 ───────────────────────── */
+
+export function Base64Scene({ progress }) {
+  const input = useWindow(progress, 0.04, 0.28)
+  const decode = useWindow(progress, 0.3, 0.58)
+  const result = useWindow(progress, 0.6, 0.86)
+  const inputX = useTransform(input, [0, 1], [-36, 0])
+  const resultX = useTransform(result, [0, 1], [36, 0])
+  return (
+    <Frame title="base64 → conteúdo detectado">
+      <motion.g style={{ opacity: input, x: inputX }}>
+        <rect x="30" y="84" width="198" height="180" rx="8" className="scene__table" />
+        <text x="46" y="108" className="scene__table-key">ENTRADA</text>
+        {[0, 1, 2, 3, 4, 5].map((i) => (
+          <text key={i} x="46" y={138 + i * 20} className="scene__model-code">{i % 2 ? "SGVsbG8gV29ybGQ=" : "iVBORw0KGgoAAA"}</text>
+        ))}
+      </motion.g>
+      <motion.path d="M 236 174 C 270 174, 290 174, 324 174" className="scene__rel" style={{ pathLength: decode, opacity: decode }} />
+      <motion.g style={{ opacity: result, x: resultX }}>
+        <rect x="326" y="84" width="202" height="180" rx="8" className="scene__table" />
+        <text x="342" y="108" className="scene__table-key">RESULTADO</text>
+        <rect x="342" y="126" width="170" height="82" rx="6" className="scene__hl" />
+        <text x="427" y="157" textAnchor="middle" className="scene__xml">PNG · 1920 × 1080</text>
+        <text x="427" y="180" textAnchor="middle" className="scene__model-type">prévia original</text>
+        <text x="342" y="236" className="scene__table-col">download seguro · local</text>
+      </motion.g>
+    </Frame>
+  )
+}
