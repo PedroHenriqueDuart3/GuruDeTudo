@@ -28,8 +28,30 @@ const isW = (t, ...ws) => !!t && t.t === 'word' && (ws.length === 0 || ws.includ
 const M1 = '\u0001'
 const M2 = '\u0002'
 
-/** Comentário dentro de uma linha: "--" vira marcador e só continua "--" se terminar a linha. */
-const cm = (c) => (c.kind === 'line' ? `${M1}${c.text}${M2}` : c.text.replace(/\s*\n\s*/g, ' '))
+/**
+ * Conteúdo de um comentário de bloco, linha a linha, sem os delimitadores e sem os "*" de moldura.
+ * O padrão só usa "--": cada linha vira um comentário de linha (linhas vazias nas pontas somem).
+ */
+function blockBody(text) {
+  const lines = text
+    .replace(/^\/\*/, '')
+    .replace(/\*\/$/, '')
+    .split('\n')
+    .map((l) =>
+      l
+        .replace(/\/\*|\*\//g, ' ')
+        .replace(/\t/g, '  ')
+        .trim()
+        .replace(/^\*+|\*+$/g, '')
+        .trim(),
+    )
+  while (lines.length && !lines[0]) lines.shift()
+  while (lines.length && !lines[lines.length - 1]) lines.pop()
+  return lines.filter((l, i) => l || lines[i - 1])
+}
+
+/** Comentário dentro de uma linha: vira marcador e, na finalização, um "--" no fim da linha. */
+const cm = (c) => `${M1}${c.kind === 'line' ? c.text : ` ${blockBody(c.text).filter(Boolean).join(' ')}`}${M2}`
 
 function piece(t) {
   let s = t.out ?? t.v
@@ -214,16 +236,10 @@ function afterReferences(toks, k) {
 
 const rioCol = (col, word) => (word.length <= 6 ? col + 6 - word.length : col)
 
+/** Comentário em linha própria. Bloco (/* … *\/) vira uma linha "--" por linha de conteúdo. */
 function commentText(c, indent) {
   if (c.kind === 'line') return [`${pad(indent)}--${c.text.replace(/\t/g, '  ')}`]
-  const parts = c.text.replace(/\t/g, '  ').split('\n')
-  return [
-    `${pad(indent)}${parts[0]}`.replace(/\s+$/, ''),
-    ...parts.slice(1).map((p) => {
-      const lead = p.length - p.trimStart().length
-      return `${pad(indent)}${p.slice(Math.min(c.col ?? 0, lead))}`.replace(/\s+$/, '')
-    }),
-  ]
+  return blockBody(c.text).map((l) => (l ? `${pad(indent)}-- ${l}` : `${pad(indent)}--`))
 }
 
 function commentLines(list, indent) {
@@ -387,6 +403,80 @@ function normalize(tokens, ctx) {
       j++
     }
   })
+}
+
+/**
+ * Remove o hint NOLOCK — "WITH (NOLOCK)", "(NOLOCK)" ou NOLOCK numa lista de hints — onde o
+ * isolamento já é READ UNCOMMITTED: dentro de procedures (o padrão sempre põe o SET) e depois de
+ * um SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED explícito. Os comentários dos tokens
+ * removidos passam para o token anterior.
+ */
+const OTHER_HINTS = new Set(['INDEX', 'FORCESEEK', 'FORCESCAN', 'KEEPIDENTITY', 'KEEPDEFAULTS', 'IGNORE_CONSTRAINTS', 'IGNORE_TRIGGERS', 'SNAPSHOT', 'SPATIAL_WINDOW_MAX_CELLS'])
+
+function stripNolock(tokens, ctx) {
+  const p = new Parser(tokens, ctx)
+  const covered = []
+  let inProc = false
+  let readUncommitted = false
+  const words = (k, n) =>
+    tokens
+      .slice(k, k + n)
+      .map((t) => t.u)
+      .join(' ')
+  tokens.forEach((t, k) => {
+    if (p.moduleAt(k)) {
+      let j = k + 1
+      if (isW(tokens[j], 'OR')) j += 2
+      inProc = isW(tokens[j], 'PROC', 'PROCEDURE')
+    } else if (p.isGo(k)) inProc = false
+    if (!inProc && words(k, 7) === 'SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED') readUncommitted = true
+    covered[k] = inProc || readUncommitted
+  })
+
+  const drop = new Set()
+  tokens.forEach((t, k) => {
+    if (!isW(t, 'NOLOCK') || !covered[k]) return
+    let o = k - 1
+    for (let d = 0; o >= 0; o--) {
+      if (tokens[o].t !== 'punct') continue
+      if (tokens[o].v === ')') d++
+      else if (tokens[o].v === '(') {
+        if (d === 0) break
+        d--
+      }
+    }
+    if (o < 0) return
+    const c = matchParen(tokens, o)
+    if (c < 0) return
+    const isHintList = splitByComma(tokens.slice(o + 1, c)).every((it) => isW(it.toks[0]) && (TABLE_HINTS.has(it.toks[0].u) || OTHER_HINTS.has(it.toks[0].u)))
+    if (!isHintList) return
+    if (c === k + 1 && o === k - 1) {
+      for (let j = o; j <= c; j++) drop.add(j)
+      if (isW(tokens[o - 1], 'WITH')) drop.add(o - 1)
+    } else {
+      drop.add(k)
+      if (tokens[k + 1]?.v === ',') drop.add(k + 1)
+      else if (tokens[k - 1]?.v === ',') drop.add(k - 1)
+    }
+  })
+  if (!drop.size) return tokens
+
+  const out = []
+  let orphan = []
+  tokens.forEach((t, k) => {
+    if (!drop.has(k)) {
+      if (orphan.length) t.lead = [...orphan, ...t.lead]
+      orphan = []
+      out.push(t)
+      return
+    }
+    const cs = [...t.lead, ...t.trail]
+    if (!cs.length) return
+    if (out.length) out[out.length - 1].trail.push(...cs)
+    else orphan.push(...cs)
+  })
+  ctx.note('nolock', 'Removido WITH (NOLOCK): o SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED já cobre')
+  return out
 }
 
 /* ───────────────────────── parser estrutural ───────────────────────── */
@@ -922,12 +1012,17 @@ function splitSetOps(toks) {
   return parts
 }
 
+/**
+ * Divide por AND/OR do nível 0. Com "cond AND -- comentário" no fim da linha, o comentário é da
+ * condição anterior: como o AND desce para a linha seguinte, ele fica no fim da condição de cima.
+ */
 function splitConds(toks) {
   const conds = [{ op: null, opTok: null, toks: [] }]
   let depth = 0
   let caseD = 0
   let between = false
-  for (const t of toks) {
+  for (let k = 0; k < toks.length; k++) {
+    const t = toks[k]
     if (t.t === 'punct' && t.v === '(') depth++
     else if (t.t === 'punct' && t.v === ')') depth--
     else if (depth === 0 && isW(t, 'CASE')) caseD++
@@ -937,12 +1032,24 @@ function splitConds(toks) {
       else if (isW(t, 'AND', 'OR')) {
         if (t.u === 'AND' && between) between = false
         else {
-          conds.push({ op: t.u, opTok: t, toks: [] })
+          const prevLast = conds[conds.length - 1].toks.at(-1)
+          let carry = []
+          if (t.trail.length) {
+            if (prevLast && toks[k + 1]?.nl > 0) prevLast.trail.push(...t.trail)
+            else carry = t.trail
+            t.trail = []
+          }
+          conds.push({ op: t.u, opTok: t, toks: [], carry })
           continue
         }
       }
     }
     conds[conds.length - 1].toks.push(t)
+  }
+  // "AND /* comentário */ condição": o comentário vai para o fim da linha da própria condição
+  for (const c of conds) {
+    const last = c.toks.at(-1)
+    if (c.carry?.length && last) last.trail = [...c.carry, ...last.trail]
   }
   return conds
 }
@@ -1048,10 +1155,18 @@ class Renderer {
     return w.L
   }
 
-  /** CASE em bloco: WHEN/ELSE 2 colunas à direita do CASE, END embaixo do CASE. */
+  /**
+   * CASE em bloco, no padrão:
+   *   CASE WHEN …          (primeiro WHEN na linha do CASE)
+   *        THEN …          (THEN, WHEN e ELSE seguintes alinhados com o primeiro WHEN)
+   *        ELSE …
+   *    END                 (END alinhado com o fim do CASE)
+   * CASE dentro de THEN/ELSE segue o mesmo modelo, aninhado a partir da coluna onde começa.
+   */
   caseExpr(toks, c, opts) {
     const w = new Writer(c)
     const last = toks.length - 1
+    const kwCol = c + 5
     const marksAt = []
     forTop(toks.slice(1, last), 0, (t, k) => {
       if (isW(t, 'WHEN', 'THEN', 'ELSE')) marksAt.push(k + 1)
@@ -1063,16 +1178,17 @@ class Renderer {
     for (let m = 0; m < marksAt.length - 1; m++) {
       const kwTok = toks[marksAt[m]]
       const body = toks.slice(marksAt[m] + 1, marksAt[m + 1])
-      if (kwTok.u === 'THEN') {
-        w.add(` ${piece(kwTok)} `)
-        w.frag(this.inline(body, w.col, opts))
-      } else {
-        w.line(c + 2, `${piece(kwTok)} `)
-        w.frag(this.inline(body, w.col, kwTok.u === 'ELSE' ? opts : {}))
+      if (m === 0 && firstWhen === 1) w.add(' ')
+      else {
+        w.comments(takeLead(kwTok), kwCol)
+        w.line(kwCol, '')
       }
+      w.add(`${piece(kwTok)} `)
+      w.frag(this.inline(body, w.col, kwTok.u === 'WHEN' ? {} : opts))
     }
-    w.line(c, piece(toks[last]))
-    this.ctx.ext('case', 'CASE em listas (SELECT, SET, VALUES) segue o modelo do OUTPUT: WHEN/ELSE 2 colunas à direita, END embaixo do CASE.')
+    w.comments(takeLead(toks[last]), kwCol)
+    w.line(c + 1, piece(toks[last]))
+    this.ctx.ext('case', 'CASE em bloco: WHEN na linha do CASE, THEN/WHEN/ELSE alinhados com o primeiro WHEN e END alinhado com o fim do CASE.')
     return w.L
   }
 
@@ -1230,7 +1346,24 @@ class Renderer {
     }
     w.line(col, `${withMarks('SELECT', toks[0])} `)
     if (mods.length) w.frag(this.inline(mods, w.col)).add(' ')
-    this.items(w, splitByComma(toks.slice(k)), col + 5, { multiCase: true })
+    // "Apelido = expressão": todos os "=" da lista na mesma coluna (o primeiro item pode vir depois de DISTINCT/TOP)
+    const items = splitByComma(toks.slice(k))
+    prepOwn(items)
+    const firstCol = w.col
+    const alias = items.map((it, idx) => {
+      const [a, eq] = it.toks
+      if (it.toks.length < 3 || !['word', 'qid', 'var'].includes(a.t) || eq.t !== 'op' || eq.v !== '=') return null
+      const left = piece(a)
+      return { left, end: (idx === 0 ? firstCol : col + 7) + left.length }
+    })
+    const eqCol = Math.max(0, ...alias.filter(Boolean).map((x) => x.end))
+    if (alias.filter(Boolean).length > 1) this.ctx.note('select-eq', '"=" dos apelidos do SELECT alinhados')
+    this.items(w, items, col + 5, { multiCase: true }, (it, idx) => {
+      const al = alias[idx]
+      if (!al) return w.frag(this.inline(it.toks, w.col, { multiCase: true }))
+      w.add(`${al.left}${pad(eqCol - w.col - al.left.length)} ${piece(it.toks[1])} `)
+      w.frag(this.inline(it.toks.slice(2), w.col, { multiCase: true }))
+    })
   }
 
   /**
@@ -2139,21 +2272,22 @@ class Renderer {
 
 /* ───────────────────────── finalização ───────────────────────── */
 
-const TAIL_RE = new RegExp(`((?:\\s*${M1}[^${M2}]*${M2}|\\s*;)+)$`)
+const MARK_RE = new RegExp(` ?${M1}([^${M2}]*)${M2}`, 'g')
 
+/** Os comentários de uma linha saem de onde estiverem e vão, como "--", para o fim dela (nunca /* *\/). */
 function finalizeLine(line) {
-  let s = line.replace(/\s+$/, '')
-  if (!s.includes(M1)) return s
-  const m = TAIL_RE.exec(s)
-  let tail = ''
-  if (m && m[1].includes(M1)) {
-    s = s.slice(0, m.index)
-    const texts = [...m[1].matchAll(new RegExp(`${M1}([^${M2}]*)${M2}`, 'g'))].map((x) => x[1])
-    if (m[1].includes(';')) s += ';'
-    tail = ` --${texts.join(' --')}`
-  }
-  s = s.replace(new RegExp(`${M1}([^${M2}]*)${M2}`, 'g'), (_, t) => `/*${t.replace(/\*\//g, '* /')} */`)
-  return (s + tail).replace(/\s+$/, '')
+  const s0 = line.replace(/\s+$/, '')
+  if (!s0.includes(M1)) return s0
+  const texts = []
+  const s = s0
+    .replace(MARK_RE, (_, t) => {
+      if (t.trim()) texts.push(t.replace(/\s+$/, ''))
+      return ''
+    })
+    .replace(/\s+$/, '')
+  if (!texts.length) return s
+  const tail = `--${texts.join(' --')}`
+  return s.trim() ? `${s} ${tail}` : `${s0.match(/^ */)[0]}${tail}`
 }
 
 function joinLines(lines) {
@@ -2188,10 +2322,10 @@ function fingerprint(tokens, comments) {
       add(`identificador ${up}`)
     }
   }
+  // Comentários são conferidos palavra a palavra: um bloco de várias linhas vira várias linhas "--".
   for (const c of comments) {
-    const text = c.kind === 'line' ? c.text : c.text.replace(/^\/\*|\*\/$/g, '')
-    for (const part of text.split(/--|\/\*|\*\//)) {
-      const p = part.replace(/\s+/g, ' ').trim()
+    for (const part of c.text.split(/--|\/\*|\*\/|\s+/)) {
+      const p = part.replace(/^\*+|\*+$/g, '')
       if (p) add(`comentário ${p}`)
     }
   }
@@ -2242,7 +2376,9 @@ function buildChecklist(output, ctx, integrity, hadProcedure) {
     badTemps.length ? warn('temps', 'Temporárias #tNOME com DROP TABLE IF EXISTS', `Fora do padrão: ${badTemps.slice(0, 5).join(', ')}${ctx.opts.renameTemp ? '' : ' (renomeação desativada nas opções)'}.`) : ok('temps', 'Temporárias #tNOME com DROP TABLE IF EXISTS'),
     ok('create-table', 'CREATE TABLE com nome, tipo e nulidade alinhados'),
     ok('joins', 'JOIN embaixo do dbo do FROM, ON na mesma linha, AND sob o ON'),
-    ok('equals', '"=" alinhados em SET, ON/AND, WHERE/AND e DECLARE'),
+    ok('equals', '"=" alinhados em SET, ON/AND, WHERE/AND, DECLARE e apelidos do SELECT'),
+    ok('case', 'CASE com WHEN na linha, THEN/ELSE sob o WHEN e END no fim do CASE'),
+    ok('comments', 'Comentários só com "--"', /\/\*/.test(output) ? 'Há /* dentro de literais de texto; o conteúdo de strings não é alterado.' : ''),
     ok('semicolon', 'Toda instrução termina com ;'),
     badVars.length ? warn('names', 'Variáveis em PascalCase', `Não renomeadas automaticamente (mudaria a interface da procedure): ${badVars.slice(0, 6).join(', ')}.`) : ok('names', 'Variáveis em PascalCase'),
     integrity.length ? warn('integrity', 'Verificação de integridade', integrity.slice(0, 4).join(' · ')) : ok('integrity', 'Verificação de integridade', 'Identificadores, literais e comentários conferidos com o original.'),
@@ -2273,7 +2409,7 @@ export function formatTsql(input, options = {}) {
   const unterminated = tokens.find((t) => (t.t === 'string' && !/'$/.test(t.v)) || (t.t === 'qid' && !/[\]"]$/.test(t.v)))
   if (unterminated) ctx.warn('unterminated', `Texto ou identificador sem fechamento na linha ${unterminated.line}.`)
 
-  const parser = new Parser(tokens, ctx)
+  const parser = new Parser(stripNolock(tokens, ctx), ctx)
   const nodes = parser.script()
   transform(nodes, ctx)
   const r = new Renderer(ctx)

@@ -76,10 +76,10 @@ BEGIN
        AND Destino.Situacao = 'A'
       THEN UPDATE
               SET Destino.Situacao = 'D'
-    OUTPUT CASE
-             WHEN $action = 'INSERT' THEN 'INSERIDO'
-             ELSE 'ATUALIZADO'
-           END
+    OUTPUT CASE WHEN $action = 'INSERT'
+                THEN 'INSERIDO'
+                ELSE 'ATUALIZADO'
+            END
          , inserted.Matricula
       INTO #tALTERACOES ( Acao
                         , Matricula
@@ -200,4 +200,69 @@ inner join AGENTE on AGENTE.CODAGENTE = RISCOS.CODAGENTE`)
 `,
   )
   assert.equal(fmt(out), out)
+})
+
+test('CASE: WHEN na linha do CASE, THEN/ELSE sob o WHEN, END alinhado com o fim do CASE (aninhado também)', () => {
+  const out = fmt("select Resultado = case when r.Tipo = 1 then case when r.Valor is null then 'ACIMA' else 'ABAIXO' end else 'QUALITATIVO' end from Risco r")
+  assert.equal(
+    out,
+    `SELECT Resultado = CASE WHEN r.Tipo = 1
+                        THEN CASE WHEN r.Valor IS NULL
+                                  THEN 'ACIMA'
+                                  ELSE 'ABAIXO'
+                              END
+                        ELSE 'QUALITATIVO'
+                    END
+  FROM dbo.Risco r;
+`,
+  )
+  assert.equal(fmt(out), out)
+})
+
+test('SELECT de CTE: "=" dos apelidos numa coluna só, mesmo com DISTINCT no primeiro item', () => {
+  const out = fmt('with Base as (select distinct Codigo = t.Id, NomeCompleto = t.Nome, t.Ativo, Sigla = t.Uf from Tabela t) select * from Base')
+  assert.ok(
+    out.includes(`;WITH Base
+AS ( SELECT DISTINCT Codigo = t.Id
+          , NomeCompleto    = t.Nome
+          , t.Ativo
+          , Sigla           = t.Uf
+`),
+    out,
+  )
+  assert.equal(fmt(out), out)
+})
+
+test('procedure: WITH (NOLOCK) e (NOLOCK) saem; outros hints ficam', () => {
+  const out = fmt(`create procedure p as
+select a.X from A a with (nolock) join B b (nolock) on b.Id = a.Id join C c with (nolock, index(IX_C)) on c.Id = a.Id
+GO
+create view v as select x from T with (nolock)`)
+  assert.ok(!/NOLOCK/.test(out.split('GO')[0]), out)
+  assert.ok(out.includes('FROM dbo.A a\n'))
+  assert.ok(out.includes('INNER JOIN dbo.C c WITH (INDEX (IX_C))'))
+  assert.ok(out.includes('FROM dbo.T WITH (NOLOCK)'), 'view não tem o SET READ UNCOMMITTED: o hint fica')
+})
+
+test('comentários /* */ viram "--" e o de "cond AND /* */" fica na condição de cima', () => {
+  const r = formatTsql(`select a.X /* coluna */ from A a
+/*
+  Bloco de
+  várias linhas
+*/
+where a.Y = 1 and /* filtra Y */
+a.Z = 2 and a.W = 3 /* fim */`)
+  assert.ok(!/\/\*|\*\//.test(r.output), r.output)
+  assert.equal(
+    r.output,
+    `SELECT a.X -- coluna
+  FROM dbo.A a
+-- Bloco de
+-- várias linhas
+ WHERE a.Y = 1 -- filtra Y
+   AND a.Z = 2
+   AND a.W = 3; -- fim
+`,
+  )
+  assert.equal(r.checklist.find((c) => c.id === 'integrity').status, 'ok')
 })
